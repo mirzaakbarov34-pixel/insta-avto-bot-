@@ -212,16 +212,20 @@ async def publish(m: Message, state: FSMContext):
 
 async def main():
     global db
-    db = await asyncpg.create_pool(env["DATABASE_URL"])
-    await db.execute("""
-        CREATE TABLE IF NOT EXISTS sessions(name TEXT PRIMARY KEY, data TEXT);
-        CREATE TABLE IF NOT EXISTS cover(id INT PRIMARY KEY, image BYTEA);
-    """)
+    # Avval port ochiladi (Render shuni kutadi), keyin baza
     app = web.Application()
     app.router.add_get("/", lambda r: web.Response(text="ok"))
     runner = web.AppRunner(app)
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", int(env.get("PORT", 10000))).start()
+    logging.info("Veb-port ochildi")
+
+    db = await asyncpg.create_pool(env["DATABASE_URL"], timeout=60)
+    await db.execute("""
+        CREATE TABLE IF NOT EXISTS sessions(name TEXT PRIMARY KEY, data TEXT);
+        CREATE TABLE IF NOT EXISTS cover(id INT PRIMARY KEY, image BYTEA);
+    """)
+    logging.info("Baza ulandi, bot ishga tushdi")
     await dp.start_polling(bot)
 
 
