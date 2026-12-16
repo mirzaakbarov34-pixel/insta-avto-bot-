@@ -9,6 +9,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (BufferedInputFile, CallbackQuery, FSInputFile, KeyboardButton, Message,
                            InlineKeyboardButton as IB, InlineKeyboardMarkup as IM,
                            ReplyKeyboardMarkup)
+import aiohttp
 from aiohttp import web
 from instagrapi import Client
 
@@ -40,7 +41,7 @@ async def login(prefix: str) -> Client:
     if prefix in clients:
         return clients[prefix]
     cl = Client()
-    cl.delay_range = [2, 6]
+    cl.delay_range = [0, 1]
     saved = await db.fetchval("SELECT data FROM sessions WHERE name=$1", prefix)
     if saved:
         cl.set_settings(json.loads(saved))
@@ -52,6 +53,16 @@ async def login(prefix: str) -> Client:
                      prefix, json.dumps(cl.get_settings(), default=str))
     clients[prefix] = cl
     return cl
+
+
+async def fetch(url: str, path: Path):
+    timeout = aiohttp.ClientTimeout(total=180)
+    async with aiohttp.ClientSession(timeout=timeout) as sess:
+        async with sess.get(url) as r:
+            r.raise_for_status()
+            with open(path, "wb") as f:
+                async for chunk in r.content.iter_chunked(1 << 20):
+                    f.write(chunk)
 
 
 async def offer(m: Message, path: Path):
@@ -88,8 +99,12 @@ async def by_link(m: Message, state: FSMContext):
         if media.media_type != 2:  # 2 = video
             await wait.edit_text("Bu havolada video yo'q (rasm yoki karusel).")
             return
-        got = Path(await asyncio.to_thread(src.clip_download, int(pk), DIR))
-        path = got.rename(DIR / f"{uuid.uuid4().hex[:10]}.mp4")
+        path = DIR / f"{uuid.uuid4().hex[:10]}.mp4"
+        if media.video_url:
+            await fetch(str(media.video_url), path)
+        else:
+            got = Path(await asyncio.to_thread(src.clip_download, int(pk), DIR))
+            path = got.rename(path)
     except Exception as e:
         logging.exception("download")
         clients.clear()
